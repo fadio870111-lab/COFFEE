@@ -439,6 +439,7 @@ li .row{
 .login-card h2{margin:0 0 6px;font-size:1.3rem;font-weight:800;color:#1b241f}
 .login-card p{margin:0 0 18px;color:#3c4942;font-size:.9rem;font-weight:600}
 #gbtn{display:flex;justify-content:center;min-height:44px}
+#gbtn[hidden]{display:none}
 .login-card .login-msg{color:var(--warn);font-size:.85rem;min-height:1.3em;margin:14px 0 0}
 .bg-user{
   align-self:center;
@@ -451,6 +452,10 @@ li .row{
   color:#fff;
   text-shadow:0 1px 3px rgba(0,0,0,.6);
 }
+
+#inapp[hidden]{display:none}
+.inapp-btns{display:flex;gap:8px;justify-content:center;margin:0 0 14px}
+.login-card .hint{font-size:.8rem;color:#5a6760;margin:0;text-align:left}
 
 /* 彈窗樣式 */
 dialog{
@@ -565,6 +570,14 @@ dialog input[type=text]:focus{
     <h2>登入後開始打卡</h2>
     <p>使用 Google 帳號登入，你的清單只有你自己看得到。</p>
     <div id="gbtn"></div>
+    <div id="inapp" hidden>
+      <p>偵測到你正在用 LINE（或其他 App）內建的瀏覽器。Google 不允許在這種瀏覽器登入，請改用 Safari 或 Chrome 開啟。</p>
+      <div class="inapp-btns">
+        <button class="ok" id="openExt" type="button">用瀏覽器開啟</button>
+        <button class="cancel" id="copyUrl" type="button">複製網址</button>
+      </div>
+      <p class="hint">按了沒反應的話：點畫面右下角的「⋮」或分享圖示，選「以預設瀏覽器開啟」或「在 Safari 開啟」。</p>
+    </div>
     <p class="login-msg" id="loginMsg" role="alert"></p>
   </div>
 </div>
@@ -649,6 +662,34 @@ dialog input[type=text]:focus{
   var userChip = document.getElementById("userChip");
   var logoutBtn = document.getElementById("logoutBtn");
 
+  // App 內建瀏覽器（LINE、Facebook、Instagram…）不能完成 Google 登入
+  var IN_APP = /Line\/|FBAN|FBAV|FB_IAB|Instagram|MicroMessenger|Messenger/i.test(navigator.userAgent);
+  var inappEl = document.getElementById("inapp");
+
+  function cleanUrl(){
+    try{ var u = new URL(location.href); u.searchParams.delete("openExternalBrowser"); return u.toString(); }
+    catch(e){ return location.href; }
+  }
+  document.getElementById("openExt").addEventListener("click", function(){
+    // LINE 認得這個參數，會改用手機的預設瀏覽器開啟
+    try{ var u = new URL(cleanUrl()); u.searchParams.set("openExternalBrowser", "1"); location.href = u.toString(); }
+    catch(e){ location.href = cleanUrl(); }
+  });
+  document.getElementById("copyUrl").addEventListener("click", function(){
+    var url = cleanUrl(), btn = this;
+    function done(){ btn.textContent = "已複製 ✓"; setTimeout(function(){ btn.textContent = "複製網址"; }, 2000); }
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(url).then(done, fallback);
+    } else fallback();
+    function fallback(){
+      var ta = document.createElement("textarea");
+      ta.value = url; ta.style.position = "fixed"; ta.style.opacity = "0";
+      document.body.appendChild(ta); ta.select();
+      try{ document.execCommand("copy"); done(); }catch(e){ window.prompt("請長按複製網址：", url); }
+      document.body.removeChild(ta);
+    }
+  });
+
   var idToken = null, tokenExp = 0, user = null;
   var gisInited = false;
   var waiters = [];
@@ -723,6 +764,12 @@ dialog input[type=text]:focus{
 
   function showLogin(msg){
     loginEl.hidden = false;
+    if(IN_APP){
+      inappEl.hidden = false;
+      gbtn.hidden = true;
+      loginMsg.textContent = "";
+      return;
+    }
     loginMsg.textContent = msg || "";
     whenGis(function(){
       if(!initGis()) return;
@@ -754,6 +801,7 @@ dialog input[type=text]:focus{
       waiters.push(resolve);
       setStatus("登入已過期，正在重新驗證…", "warn");
       clearTimeout(refreshTimer);
+      if(IN_APP){ showLogin(""); return; }
       whenGis(function(){
         if(!initGis()) return;
         try{ google.accounts.id.prompt(); }catch(e){}
@@ -1348,6 +1396,7 @@ dialog input[type=text]:focus{
       return;
     }
     showLogin("");
+    if(IN_APP) return;
     whenGis(function(){
       if(initGis()){ try{ google.accounts.id.prompt(); }catch(e){} }
     });
